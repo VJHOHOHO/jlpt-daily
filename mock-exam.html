@@ -194,7 +194,7 @@ try{
         return;
       }
       if(MODE_N4){
-        document.getElementById('introCard').innerHTML = '<h1>N4 完整模擬試卷</h1><div class="hint">考生：<b>'+currentUser+'</b><br><br>分三部分計時：<br>• <b>言語知識（文字・語彙）</b>：20 題，20 分鐘<br>• <b>言語知識（文法）・読解</b>：38 題，60 分鐘<br>• <b>聴解</b>：28 題，40 分鐘<br><br>做完一部分可以休息，再按開始做下一部分。<br>交卷後即時顯示答案同講解。</div><button class="btn btn2" onclick="startMock()">開始模擬考</button>';
+        document.getElementById('introCard').innerHTML = '<h1>N4 完整模擬試卷</h1><div class="hint">考生：<b>'+currentUser+'</b><br><br>分三部分計時：<br>• <b>言語知識（文字・語彙）</b>：35 題，25 分鐘<br>• <b>言語知識（文法）・読解</b>：35 題，60 分鐘<br>• <b>聴解</b>：28 題，40 分鐘<br><br>做完一部分可以休息，再按開始做下一部分。<br>交卷後即時顯示答案同講解。</div><button class="btn btn2" onclick="startMock()">開始模擬考</button>';
         return;
       }
       document.getElementById('introCard').innerHTML = '<h1>N4 完整模擬卷</h1><div class="hint">考生：<b>'+currentUser+'</b><br><br>和正式 JLPT N4 考試一樣，分三部分計時：<br>• <b>言語知識（文字・語彙）</b>：25 分鐘<br>• <b>言語知識（文法）・読解</b>：55 分鐘<br>• <b>聴解</b>：35 分鐘<br><br>做完一部分可以休息，再按開始做下一部分。<br>交卷後即時顯示答案同講解。</div><button class="btn btn2" onclick="startMock()">開始模擬考</button>';
@@ -257,6 +257,69 @@ function mergeMoreBanks(files, cb){
   }
   next();
 }
+function pickVocabExamN4(rand){
+  // 真考 N4 文字・語彙組成（共 35 題）：問題1 漢字読み 8、問題2 表記 6、問題3 文脈規定 10、問題4 言い換え類義 5、問題5 用法 6
+  var quotas = { 1: 8, 2: 6, 3: 10, 4: 5, 5: 6 };
+  var pool = QBANK.filter(function(q){ return !q.needs_image && q.level === 'N4' && q.section === 'vocab'; });
+  var seenText = {}, uniq = [];
+  pool.forEach(function(q){
+    var t = String(q.question || '').replace(/\s+/g, '');
+    if(seenText[t]) return;
+    seenText[t] = 1; uniq.push(q);
+  });
+  var byMondai = {};
+  uniq.forEach(function(q){
+    if(quotas[q.mondai]) (byMondai[q.mondai] = byMondai[q.mondai] || []).push(q);
+  });
+  var picked = [], used = {};
+  [1, 2, 3, 4, 5].forEach(function(m){
+    var arr = shuffleSeeded(byMondai[m] || [], rand);
+    arr.slice(0, quotas[m]).forEach(function(q){ picked.push(q); used[q.id] = 1; });
+  });
+  if(picked.length < 35){
+    var leftover = [];
+    uniq.forEach(function(q){ if(!used[q.id]) leftover.push(q); });
+    leftover = shuffleSeeded(leftover, rand);
+    picked = picked.concat(leftover.slice(0, 35 - picked.length));
+  }
+  return picked.slice(0, 35);
+}
+
+function pickByMondaiQuota(secId, quotas, rand){
+  var pool = QBANK.filter(function(q){ return !q.needs_image && q.level === 'N4' && q.section === secId; });
+  var seenText = {}, uniq = [];
+  pool.forEach(function(q){
+    var t = String(q.question || '').replace(/\s+/g, '');
+    if(seenText[t]) return;
+    seenText[t] = 1; uniq.push(q);
+  });
+  var picked = [], used = {};
+  Object.keys(quotas).map(Number).sort(function(a, b){ return a - b; }).forEach(function(m){
+    var n = quotas[m];
+    var sub = uniq.filter(function(q){ return q.mondai === m && !used[q.id]; });
+    var groups = {}, singles = [];
+    sub.forEach(function(q){
+      if(q.group) (groups[q.group] = groups[q.group] || []).push(q);
+      else singles.push(q);
+    });
+    Object.keys(groups).forEach(function(g){ groups[g].sort(function(a, b){ return (a.qnum || 0) - (b.qnum || 0); }); });
+    var groupList = shuffleSeeded(Object.keys(groups).map(function(g){ return groups[g]; }), rand);
+    var got = [];
+    groupList.forEach(function(g){ if(got.length + g.length <= n) got = got.concat(g); });
+    singles = shuffleSeeded(singles, rand);
+    if(got.length < n) got = got.concat(singles.slice(0, n - got.length));
+    got.forEach(function(q){ picked.push(q); used[q.id] = 1; });
+  });
+  return picked;
+}
+
+function pickGramReadExamN4(rand){
+  // 真考 N4：文法 25（文の文法1 15、文の文法2 ★重組 5、文章の文法 5）＋読解 10（内容理解 短文 4、中文 4、情報検索 2）
+  var g = pickByMondaiQuota('grammar', { 1: 15, 2: 5, 3: 5 }, rand);
+  var r = pickByMondaiQuota('reading', { 4: 4, 5: 4, 6: 2 }, rand);
+  return g.concat(r);
+}
+
 function pickFromN4(secId, n, rand){
   var pool = QBANK.filter(function(q){ return !q.needs_image && q.level === 'N4' && q.section === secId; });
   var groups = {}, singles = [];
@@ -356,7 +419,7 @@ function resumeMock(){
     secIdx = 0;
     allResults = [];
     if(PAPER){ sections[0].mins = PAPER.mins.vocab; sections[1].mins = PAPER.mins.gram_read; sections[2].mins = PAPER.mins.listening; }
-    else if(MODE_N4){ sections[0].mins = 20; sections[1].mins = 60; sections[2].mins = 40; }
+    else if(MODE_N4){ sections[0].mins = 25; sections[1].mins = 60; sections[2].mins = 40; }
     document.getElementById('introCard').style.display = 'none';
     startSection();
   });
@@ -401,7 +464,7 @@ function startMock(){
   secIdx = 0;
   allResults = [];
   if(PAPER){ sections[0].mins = PAPER.mins.vocab; sections[1].mins = PAPER.mins.gram_read; sections[2].mins = PAPER.mins.listening; }
-  else if(MODE_N4){ sections[0].mins = 20; sections[1].mins = 60; sections[2].mins = 40; }
+  else if(MODE_N4){ sections[0].mins = 25; sections[1].mins = 60; sections[2].mins = 40; }
   loadRestoreWait(function(){
     if(_restoreFailed){ var b2 = document.querySelector('#introCard .btn'); if(b2){ b2.textContent = '開始模擬考'; b2.disabled = false; } alert('載入唔到你今日嘅答案（網絡太慢），而家唔好開始住。答案已經保存好，唔會唔見。請重新整理頁面，等綠色提示出現先再撳入去。'); return; }
     document.getElementById('introCard').style.display = 'none'; startSection();
@@ -486,8 +549,8 @@ function startSection(){
     if(MODE_N4){
       // N4 模組卷：只抽 N4，按學習需求重配題數（文法最弱加權、聽解跟足真考、讀解成組）
       var randN4 = seededRand((currentUser||'unknown') + '|' + new Date().toISOString().slice(0,10) + '|n4mod|' + sec.id);
-      if(sec.id === 'gram_read'){ target = 38; picked = pickFromN4('grammar', 24, randN4).concat(pickFromN4('reading', 14, randN4)); }
-      else if(sec.id === 'vocab'){ target = 20; picked = pickFromN4('vocab', 20, randN4); }
+      if(sec.id === 'gram_read'){ target = 35; picked = pickGramReadExamN4(randN4); }
+      else if(sec.id === 'vocab'){ target = 35; picked = pickVocabExamN4(randN4); }
       else { target = 28; picked = pickFromN4('listening', 28, randN4); }
     } else {
       picked = pickFrom(['N5', 'N4', 'N3'], target);

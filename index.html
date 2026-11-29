@@ -478,9 +478,9 @@ dy>
 </div>
 
 <div class="card" id="examCard">
-  <h2><span class="kicon">考</span><em>假日模擬考</em></h2>
+  <h2><span class="kicon">考</span><em>單元模擬考</em></h2>
   <div id="examIntro">
-    <div class="hint">四部分：語彙 → 文法 → 讀解 → 聽解，按真實考試時間計時。</div>
+    <div class="hint">可揀一部分單獨練，題數同真考 N4 一樣（語彙 35、文法 25、讀解 10、聽解 28），按真實考試時間計時，一次坐定做完。</div>
     <div style="margin:10px 0">
       <label></label>
       <input type="hidden" id="examLevel" value="MIX">
@@ -490,6 +490,14 @@ dy>
       <label style="font-size:16px;margin-right:10px"><input type="checkbox" class="examSec" value="grammar" checked> 文法</label>
       <label style="font-size:16px;margin-right:10px"><input type="checkbox" class="examSec" value="reading" checked> 讀解</label>
       <label style="font-size:16px"><input type="checkbox" class="examSec" value="listening" checked> 聽解</label>
+    </div>
+    <div id="examLevelRow" style="margin:10px 0;display:none">
+      <label style="font-size:16px">難度：
+        <select id="examUnitLevel" style="font-size:16px;padding:4px 8px">
+          <option value="N4" selected>N4</option>
+          <option value="N3">N3（邁向 N3）</option>
+        </select>
+      </label>
     </div>
     <button class="btn2" onclick="startExamMock()">開始模擬考</button>
     <div id="examHist"></div>
@@ -3083,6 +3091,8 @@ var child = null, makeupDate = null, quiz = null;
 /* N4 系統字表（ikuchannel 903 字，學習用） */
 var N4VOCAB = [];
 fetch('n4vocab.json').then(function(r){ return r.json(); }).then(function(d){ N4VOCAB = d || []; buildReadMap(); if(typeof renderHomework==='function') renderHomework(); }).catch(function(){});
+var N3VOCAB = [];
+fetch('n3vocab.json').then(function(r){ return r.json(); }).then(function(d){ N3VOCAB = d || []; if(typeof renderHomework==='function') renderHomework(); }).catch(function(){});
 /* N5/N3 字表 */
 var N5VOCAB = [], N3VOCAB = [];
 var VERIFIED_R = {};
@@ -3159,20 +3169,99 @@ function ensureSeed(){
 
 $('todayStr').textContent = todayKey();
 
-/* JLPT 考試倒數（連今日計在內） */
-(function(){
-  var exam = new Date(2026, 11, 6); // 2026-12-06 星期日
-  var now = new Date(); now.setHours(0,0,0,0);
-  var diff = Math.ceil((exam - now) / 86400000) + 1;
-  var el = $('countdown');
-  if(diff > 1){
-    el.innerHTML = '距離 JLPT N4 考試（12/6 星期日）<br><span style="white-space:nowrap">仲有 <b>'+diff+'</b> 日</span>';
-  }else if(diff === 1){
-    el.innerHTML = '聽日就係考試日，加油！';
-  }else{
-    el.innerHTML = '考試已經完成，辛苦了！';
+/* JLPT 倒數三段制（2026-11-29 用戶設計）：考試前計考試日 → 考完計成績公布 → 公布後自報合格／不合格 */
+var JLPT_EXAM_DATE = new Date(2026, 11, 6);   // 2026-12-06 星期日
+var JLPT_RESULT_DATE = new Date(2027, 0, 22); // 成績公布（預計日期，官方公布後再改）
+var JLPT_JULY_DATE = new Date(2027, 6, 4);    // 2027-07-04 星期日（七月再考）
+function jlptDaysTo(d){ var now = new Date(); now.setHours(0,0,0,0); return Math.round((d - now) / 86400000); }
+function renderCountdown(){
+  var el = $('countdown'); if(!el) return;
+  var who = (typeof child !== 'undefined' && child) ? child : '';
+  // 邁向 N3 模式（合格後揀咗目標）行先
+  var n3 = '';
+  try{ n3 = who ? (localStorage.getItem('jlpt_n3_target_v1_' + who) || '') : ''; }catch(e){}
+  if(n3){
+    var n3Date = (n3 === '2027-07') ? new Date(2027, 6, 4) : new Date(2027, 11, 5);
+    var dN3 = jlptDaysTo(n3Date);
+    if(dN3 > 0){
+      el.innerHTML = '邁向 N3 練習計劃進行中<br>距離 JLPT N3 考試（' + (n3 === '2027-07' ? '2027/7/4' : '2027/12/5') + ' 星期日）<span style="white-space:nowrap">仲有 <b>' + dN3 + '</b> 日</span>';
+      return;
+    }
+    if(dN3 === 0){ el.innerHTML = '今日就係 N3 考試日，加油！'; return; }
+    // N3 考完就跌返落去成績公布流程
   }
-})();
+  var retry = false;
+  try{ retry = who ? (localStorage.getItem('jlpt_cycle_v1_' + who) === '2027-07') : false; }catch(e){}
+  var examDate = retry ? JLPT_JULY_DATE : JLPT_EXAM_DATE;
+  var examLabel = retry ? 'JLPT N4 考試（2027/7/4 星期日）' : 'JLPT N4 考試（12/6 星期日）';
+  var dExam = jlptDaysTo(examDate);
+  if(dExam > 0){
+    el.innerHTML = '距離 ' + examLabel + '<br><span style="white-space:nowrap">仲有 <b>' + dExam + '</b> 日</span>';
+    return;
+  }
+  if(dExam === 0){
+    el.innerHTML = '今日就係考試日，加油！';
+    return;
+  }
+  var dRes = jlptDaysTo(JLPT_RESULT_DATE);
+  if(dRes > 0){
+    el.innerHTML = '考試已經完成，辛苦了！<br><span style="white-space:nowrap">距離成績公布（預計 1/22）仲有 <b>' + dRes + '</b> 日</span>';
+    return;
+  }
+  var saved = '';
+  try{ saved = who ? (localStorage.getItem('jlpt_result_v1_' + who) || '') : ''; }catch(e){}
+  if(saved === 'pass'){
+    el.innerHTML = '🎉 合格！下一步：挑戰 N3<br>' +
+      '<button class="btn2" style="margin:8px 6px 0 0" onclick="jlptSetN3Target(\'2027-12\')">一年計劃：2027 年 12 月考 N3</button>' +
+      '<button class="btn2" style="margin-top:8px" onclick="jlptSetN3Target(\'2027-07\')">有信心：2027 年 7 月考 N3</button>';
+    return;
+  }
+  if(saved === 'fail'){
+    el.innerHTML = '<div style="font-size:18px;line-height:1.7">再接再厲 💪<br>今次考試只係一次經驗，唔係結果。<br>知道自己邊度弱，下一次就識點練；慢慢嚟，一步一步嚟。</div><button class="btn2" style="margin-top:8px" onclick="jlptRetryJuly()">七月再考 N4</button>';
+    return;
+  }
+  el.innerHTML = '成績公布了！' + (who ? '（' + who + '）' : '') + '<br>' +
+    '<button class="btn2" style="margin:8px 6px 0 0" onclick="jlptSetResult(\'pass\')">合格</button>' +
+    '<button class="btn2" style="margin-top:8px" onclick="jlptSetResult(\'fail\')">不合格</button>';
+}
+function jlptSetResult(r){
+  var who = (typeof child !== 'undefined' && child) ? child : '';
+  if(!who){ alert('請先選擇孩子。'); return; }
+  try{ localStorage.setItem('jlpt_result_v1_' + who, r); }catch(e){}
+  if(typeof postScore === 'function') postScore({type:'jlpt_result', who:who, date:todayKey(), result:r});
+  renderCountdown();
+}
+function jlptSetN3Target(mode){
+  var who = (typeof child !== 'undefined' && child) ? child : '';
+  if(!who){ alert('請先選擇孩子。'); return; }
+  try{ localStorage.setItem('jlpt_n3_target_v1_' + who, mode); }catch(e){}
+  if(typeof postScore === 'function') postScore({type:'jlpt_plan', who:who, date:todayKey(), plan:'n3-' + mode});
+  renderCountdown();
+}
+function jlptRetryJuly(){
+  var who = (typeof child !== 'undefined' && child) ? child : '';
+  if(!who){ alert('請先選擇孩子。'); return; }
+  try{ localStorage.setItem('jlpt_cycle_v1_' + who, '2027-07'); }catch(e){}
+  if(typeof postScore === 'function') postScore({type:'jlpt_plan', who:who, date:todayKey(), plan:'retry-2027-07'});
+  renderCountdown();
+}
+/* 練習計劃模式（2026-11-29 用戶定）：合格 → 邁向 N3，進階題混 N3＋N2（範圍 N5～N2），比例按季升；
+   不合格 → 再接再厲，進階題最高 N3（範圍 N5～N3）。回傳 null 即一般模式，抽題行為不變。 */
+function getPlanMix(who){
+  var res = '';
+  try{ res = localStorage.getItem('jlpt_result_v1_' + who) || ''; }catch(e){}
+  if(res !== 'pass' && res !== 'fail') return null;
+  var now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, ratio;
+  if(res === 'pass'){
+    if(y < 2027) ratio = 0.25;
+    else if(y > 2027) ratio = 1;
+    else ratio = (m <= 3) ? 0.25 : (m <= 6) ? 0.5 : (m <= 9) ? 0.75 : 1;
+    return { mode:'n3', ratio:ratio, adv:{'N3':1, 'N2':1} };
+  }
+  ratio = (y < 2027 || (y === 2027 && m <= 3)) ? 0.25 : 0.5;
+  return { mode:'retry', ratio:ratio, adv:{'N3':1} };
+}
+renderCountdown();
 
 function pickChild(name){
   child = name; makeupDate = null;
@@ -3197,6 +3286,8 @@ function pickChild(name){
   $('btnYue').className = name==='許悅' ? 'active' : '';
   $('btnYi').className = name==='許逸' ? 'active' : '';
   $('btnGobi').className = 'testbtn' + (name==='GOBI' ? ' active' : '');
+  if(window.renderCountdown) renderCountdown();
+  if(window.updateExamLevelRow) updateExamLevelRow();
   ['missCard','recallCard','quizCard','weekCard','randCard','fullCard','dailyCard','examCard','flashCard','anaCard','mockCard','corrCard','formCard','histCard'].forEach(function(id){ var el=$(id); if(el) el.style.display='block'; });
   document.querySelectorAll('.main-section').forEach(function(el){ el.style.display='block'; });
   setTimeout(function(){ try{ updateScopeCard(); }catch(e){} }, 0); /* 獨立觸發：唔俾下面成串 render 任何一環拋錯拖死考試範圍完成度（2026-11-13 修，renderQuizHist 拋錯曾拖死成串） */
@@ -3381,11 +3472,14 @@ function patternFor(ds){
   return SENT_PATTERNS[(dn - PATTERN_BASE) % SENT_PATTERNS.length];
 }
 function recWordsFor(who, ds){
-  if(!N4VOCAB.length) return [];
+  // 計劃模式（合格邁向 N3／不合格再接再厲）改用 N3 生字表，一般模式用 N4 生字表
+  var pool = N4VOCAB;
+  if(typeof getPlanMix === 'function' && getPlanMix(who) && N3VOCAB.length) pool = N3VOCAB;
+  if(!pool.length) return [];
   var off = who === '許逸' ? 375 : (who === 'GOBI' ? 100 : 0);
-  var start = ((dayNumOf(ds) * 5 + off) % N4VOCAB.length + N4VOCAB.length) % N4VOCAB.length;
+  var start = ((dayNumOf(ds) * 5 + off) % pool.length + pool.length) % pool.length;
   var out = [];
-  for(var i = 0; i < 5; i++) out.push(N4VOCAB[(start + i) % N4VOCAB.length]);
+  for(var i = 0; i < 5; i++) out.push(pool[(start + i) % pool.length]);
   return out;
 }
 function renderHomework(){
@@ -4489,6 +4583,16 @@ function startFullMock(){
 
 /* ---------- 每日練習（平日模式） ---------- */
 var QBANK = null;
+/* N2 題庫（選用）：將來放入 question_bank_n2.json 即自動併入，冇檔案就照常行（2026-11-29 計劃模式預留） */
+function loadN2Bank(cb){
+  fetch('question_bank_n2.json').then(function(r){ return r.json(); }).then(function(j8){
+    if(QBANK && j8){
+      var seen8 = {}; QBANK.forEach(function(q){ seen8[q.id]=1; });
+      (j8.questions || j8).forEach(function(q){ if(q && q.id && !seen8[q.id]) QBANK.push(q); });
+    }
+    cb();
+  }).catch(function(){ cb(); });
+}
 function loadQBank(cb){
   if(QBANK){ cb(); return; }
   fetch('question_bank.json').then(function(r){ return r.json(); }).then(function(j){
@@ -4516,8 +4620,8 @@ function loadQBank(cb){
               fetch('question_bank_nihonez_wb2012.json').then(function(r){ return r.json(); }).then(function(j7){
                 var seen7 = {}; QBANK.forEach(function(q){ seen7[q.id]=1; });
                 (j7.questions || j7).forEach(function(q){ if(!seen7[q.id]) QBANK.push(q); });
-                cb();
-              }).catch(function(){ cb(); });
+                loadN2Bank(cb);
+              }).catch(function(){ loadN2Bank(cb); });
             }).catch(function(){ cb(); });
           }).catch(function(){ cb(); });
         }).catch(function(){ cb(); });
@@ -4615,15 +4719,45 @@ function startDailyPractice(){
       }catch(e){}
     }
     if(pool.length < 15){ setMsg('題庫題目不足。','err'); return; }
+    // 計劃模式混題（2026-11-29）：一般模式 planMix=null，抽題行為同以前完全一樣
+    var planMix = (typeof getPlanMix === 'function') ? getPlanMix(child) : null;
+    // 進階題精準抽：成組入得落先入，唔夠用單題補足，唔超出目標數（pickGroupAware 會成組超抽，唔啱計比例）
+    function pickAdvFit(srcPool, n){
+      var groups = {}, singles = [];
+      srcPool.forEach(function(q){ if(q.group) (groups[q.group]=groups[q.group]||[]).push(q); else singles.push(q); });
+      Object.keys(groups).forEach(function(g){ groups[g].sort(function(a,b){ return (a.qnum||0)-(b.qnum||0); }); });
+      var groupList = Object.keys(groups).map(function(g){ return groups[g]; });
+      for(var i=groupList.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=groupList[i];groupList[i]=groupList[j];groupList[j]=t; }
+      for(var i2=singles.length-1;i2>0;i2--){ var j2=Math.floor(Math.random()*(i2+1)); var t2=singles[i2];singles[i2]=singles[j2];singles[j2]=t2; }
+      var got = [];
+      groupList.forEach(function(g){ if(got.length + g.length <= n) got = got.concat(g); });
+      if(got.length < n) got = got.concat(singles.slice(0, n - got.length));
+      return got;
+    }
+    function pickMixed(srcPool, n){
+      if(!planMix || n <= 0) return pickGroupAware(srcPool, n);
+      var kn = Math.round(n * planMix.ratio);
+      var got = [];
+      if(kn > 0){
+        var advPool = srcPool.filter(function(q){ return planMix.adv[q.level]; });
+        if(advPool.length) got = pickAdvFit(advPool, kn);
+      }
+      if(got.length < n){
+        var usedHere = {}; got.forEach(function(q){ usedHere[q.id]=1; });
+        var basePool = srcPool.filter(function(q){ return !planMix.adv[q.level] && !usedHere[q.id]; });
+        got = got.concat(pickGroupAware(basePool, n - got.length));
+      }
+      return got;
+    }
     // 5題詞彙 + 10題混合（至少5題文法）
     var vocabPool = pool.filter(function(q){ return q.section==='vocab'; });
     var otherPool = pool.filter(function(q){ return q.section!=='vocab'; });
     var grammarPool = pool.filter(function(q){ return q.section==='grammar'; });
     var picked = [];
     // 5題詞彙
-    picked = picked.concat(pickGroupAware(vocabPool, 5));
+    picked = picked.concat(pickMixed(vocabPool, 5));
     // 至少5題文法
-    var gramPicked = pickGroupAware(grammarPool, 5);
+    var gramPicked = pickMixed(grammarPool, 5);
     picked = picked.concat(gramPicked);
     // 剩餘5題從其他（排除已選）隨機
     var usedIds = {};
@@ -4632,16 +4766,21 @@ function startDailyPractice(){
     // 如果文法唔夠5題，從rest補
     var needGram = 5 - gramPicked.length;
     if(needGram > 0){
-      var moreGram = pickGroupAware(grammarPool.filter(function(q){ return !usedIds[q.id]; }), needGram);
+      var moreGram = pickMixed(grammarPool.filter(function(q){ return !usedIds[q.id]; }), needGram);
       moreGram.forEach(function(q){ usedIds[q.id]=1; picked.push(q); });
     }
-    var rest = pickGroupAware(restPool.filter(function(q){ return !usedIds[q.id]; }), 10 - picked.filter(function(q){ return q.section!=='vocab'; }).length);
+    var rest = pickMixed(restPool.filter(function(q){ return !usedIds[q.id]; }), 10 - picked.filter(function(q){ return q.section!=='vocab'; }).length);
     picked = picked.concat(rest);
     // 如果仲唔夠15題，隨機補
     if(picked.length < 15){
       var allRest = pool.filter(function(q){ return !usedIds[q.id]; });
-      var extra = pickGroupAware(allRest, 15 - picked.length);
+      var extra = pickMixed(allRest, 15 - picked.length);
       picked = picked.concat(extra);
+    }
+    if(planMix){
+      var advN = picked.slice(0,15).filter(function(q){ return planMix.adv[q.level]; }).length;
+      if(planMix.mode === 'n3') setMsg('邁向 N3 計劃模式：今日練習有 '+advN+' 題係 N3／N2 難度。','ok');
+      else setMsg('再接再厲模式：今日練習有 '+advN+' 題係 N3 難度（最高 N3）。','ok');
     }
     renderDailyQuestions(picked.slice(0,15));
   });
@@ -5046,13 +5185,73 @@ function resumeWeekQuiz(){
   $('weekCard').scrollIntoView({behavior: 'smooth'});
 }
 
-/* ---------- 假日模擬考 ---------- */
+/* ---------- 單元模擬考（原假日模擬考，2026-11-29 改版：可單選一部分，題數對齊真考 N4） ---------- */
+// 真考 N4 組成：語彙 35（問題1 漢字読み 8、問題2 表記 6、問題3 文脈規定 10、問題4 言い換え 5、問題5 用法 6）
+// 文法 25（文の文法1 15、文の文法2 ★ 5、文章の文法 5）、讀解 10（短文 4、中文 4、情報検索 2）、聽解 28
+function unitShuffle(a){ for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i];a[i]=a[j];a[j]=t; } return a; }
+function pickUnitByMondai(secId, quotas, lvl){
+  var pool = QBANK.filter(function(q){ return !q.needs_image && q.level===(lvl||'N4') && q.section===secId; });
+  var seenText = {}, uniq = [];
+  pool.forEach(function(q){
+    var t = String(q.question||'').replace(/\s+/g,'');
+    if(seenText[t]) return; seenText[t]=1; uniq.push(q);
+  });
+  var picked = [], used = {};
+  Object.keys(quotas).map(Number).sort(function(a,b){ return a-b; }).forEach(function(m){
+    var n = quotas[m];
+    var sub = uniq.filter(function(q){ return q.mondai===m && !used[q.id]; });
+    var groups = {}, singles = [];
+    sub.forEach(function(q){ if(q.group) (groups[q.group]=groups[q.group]||[]).push(q); else singles.push(q); });
+    Object.keys(groups).forEach(function(g){ groups[g].sort(function(a,b){ return (a.qnum||0)-(b.qnum||0); }); });
+    var groupList = unitShuffle(Object.keys(groups).map(function(g){ return groups[g]; }));
+    var got = [];
+    groupList.forEach(function(g){ if(got.length + g.length <= n) got = got.concat(g); });
+    singles = unitShuffle(singles);
+    if(got.length < n) got = got.concat(singles.slice(0, n-got.length));
+    got.forEach(function(q){ picked.push(q); used[q.id]=1; });
+  });
+  return picked;
+}
+function pickUnitListening(n, lvl){
+  var pool = QBANK.filter(function(q){ return !q.needs_image && q.level===(lvl||'N4') && q.section==='listening' && q.audio; });
+  var groups = {}, singles = [];
+  pool.forEach(function(q){ if(q.group) (groups[q.group]=groups[q.group]||[]).push(q); else singles.push(q); });
+  Object.keys(groups).forEach(function(g){ groups[g].sort(function(a,b){ return (a.qnum||0)-(b.qnum||0); }); });
+  var groupList = unitShuffle(Object.keys(groups).map(function(g){ return groups[g]; }));
+  var picked = [];
+  // 成組優先：抽到接近 n 就停，最後一組可以輕微超出（連題唔拆，同模組卷做法一致）
+  groupList.forEach(function(g){ if(picked.length < n) picked = picked.concat(g); });
+  singles = unitShuffle(singles);
+  if(picked.length < n) picked = picked.concat(singles.slice(0, n-picked.length));
+  return picked;
+}
+function pickUnitSection(sec){
+  if(sec==='vocab') return pickUnitByMondai('vocab', {1:8, 2:6, 3:10, 4:5, 5:6});
+  if(sec==='grammar') return pickUnitByMondai('grammar', {1:15, 2:5, 3:5});
+  if(sec==='reading') return pickUnitByMondai('reading', {4:4, 5:4, 6:2});
+  if(sec==='listening') return pickUnitListening(28);
+  return [];
+}
+/* N3 單元（邁向 N3 模式）：配額照現有 N3 題庫組成（語彙 35、文法 25 目標、讀解 16、聽解 27 目標） */
+function pickUnitSectionN3(sec){
+  if(sec==='listening') return pickUnitListening(27, 'N3');
+  var quotas = {vocab:{1:8, 2:6, 3:11, 4:5, 5:5}, grammar:{1:13, 2:5, 3:5}, reading:{4:4, 5:6, 6:4, 7:2}}[sec];
+  if(!quotas) return [];
+  var got = pickUnitByMondai(sec, quotas, 'N3');
+  var target = Object.keys(quotas).reduce(function(a,k){ return a + quotas[k]; }, 0);
+  if(got.length < target){
+    var used = {}; got.forEach(function(q){ used[q.id]=1; });
+    var rest = QBANK.filter(function(q){ return !q.needs_image && q.level==='N3' && q.section===sec && !used[q.id]; });
+    if(rest.length) got = got.concat(pickGroupAware(rest, target - got.length));
+  }
+  return got;
+}
 // 真實考試時間（分鐘）- 言語知識・讀解合併計時
 var EXAM_TIMES = {
   N5: {vocab:25, grammar:25, reading:25, listening:30},
-  N4: {vocab:30, grammar:30, reading:30, listening:35},
+  N4: {vocab:25, grammar:30, reading:20, listening:40},
   N3: {vocab:30, grammar:35, reading:35, listening:40},
-  MIX: {vocab:30, grammar:30, reading:30, listening:35}
+  MIX: {vocab:25, grammar:30, reading:20, listening:40}
 };
 // section 名稱對應
 function secName(s){
@@ -5061,30 +5260,33 @@ function secName(s){
   if(s==='listening') return '聴解';
   return s;
 }
-var examTimer = null, examSections = [], examSecIdx = 0, examAnswers = {}, examQsBySec = {};
+var examTimer = null, examSections = [], examSecIdx = 0, examAnswers = {}, examQsBySec = {}, examUnitLevel = 'N4';
+/* 難度選擇列：揀咗 N3 目標（邁向 N3）嘅小朋友先見到 */
+function updateExamLevelRow(){
+  var row = $('examLevelRow'); if(!row) return;
+  var t = '';
+  try{ t = (typeof child !== 'undefined' && child) ? (localStorage.getItem('jlpt_n3_target_v1_' + child) || '') : ''; }catch(e){}
+  row.style.display = t ? 'block' : 'none';
+}
 function startExamMock(){
   if(!child){ setMsg('請先選擇孩子。','err'); return; }
   var level = $('examLevel') ? $('examLevel').value : 'MIX';
+  examUnitLevel = 'N4';
+  var ulRow = $('examLevelRow'), ulSel = $('examUnitLevel');
+  if(ulRow && ulSel && ulRow.style.display !== 'none') examUnitLevel = ulSel.value;
   // 攞選咗嘅部分
   var selected = [];
   document.querySelectorAll('.examSec:checked').forEach(function(cb){ selected.push(cb.value); });
   if(!selected.length){ setMsg('請至少揀一個部分。','err'); return; }
   loadQBank(function(){
-    var pool = QBANK.filter(function(q){ return (level==='MIX' || q.level===level) && !q.needs_image; });
-    if(!pool.length){ setMsg('題庫題目不足。','err'); return; }
     examSections = selected;
     examQsBySec = {};
+    var short = false;
     examSections.forEach(function(s){
-      var sq = pool.filter(function(q){ return q.section===s; });
-      // 連題整組：按 group 分組後打亂
-      var groups = {}, singles = [];
-      sq.forEach(function(q){ if(q.group){ (groups[q.group]=groups[q.group]||[]).push(q); } else singles.push(q); });
-      var ordered = [];
-      Object.keys(groups).forEach(function(g){ groups[g].forEach(function(q){ ordered.push(q); }); });
-      // 打亂單題
-      for(var i=singles.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=singles[i];singles[i]=singles[j];singles[j]=t; }
-      examQsBySec[s] = ordered.concat(singles);
+      examQsBySec[s] = (examUnitLevel === 'N3') ? pickUnitSectionN3(s) : pickUnitSection(s);
+      if(!examQsBySec[s].length) short = true;
     });
+    if(short){ setMsg('題庫題目不足。','err'); return; }
     examSecIdx = 0; examAnswers = {};
     $('examIntro').style.display='none'; $('examBody').style.display='block';
     renderExamSection();
@@ -5094,8 +5296,8 @@ function renderExamSection(){
   var level = $('examLevel').value;
   var sec = examSections[examSecIdx];
   var qs = examQsBySec[sec];
-  var mins = EXAM_TIMES[level][sec];
-  var html = '<div class="card-sub">第 '+(examSecIdx+1)+'/3 部分：'+secName(sec)+'（'+qs.length+' 題，限時 '+mins+' 分鐘）</div>';
+  var mins = (examUnitLevel === 'N3' ? EXAM_TIMES.N3 : EXAM_TIMES[level])[sec];
+  var html = '<div class="card-sub">第 '+(examSecIdx+1)+'/'+examSections.length+' 部分：'+secName(sec)+'（'+qs.length+' 題，限時 '+mins+' 分鐘）</div>';
   html += '<div id="examTimer" style="font-size:24px;font-weight:bold;color:#d32f2f;margin:10px 0"></div>';
   qs.forEach(function(q,i){
     var key = sec+'_'+i;
@@ -5109,7 +5311,7 @@ function renderExamSection(){
     });
     html += '</div>';
   });
-  if(examSecIdx < 2) html += '<button class="btn2" onclick="nextExamSection()">下一部分</button> ';
+  if(examSecIdx < examSections.length-1) html += '<button class="btn2" onclick="nextExamSection()">下一部分</button> ';
   else html += '<button class="btn2" onclick="submitExamMock()">交卷</button> ';
   $('examBody').innerHTML = html;
   // 保存當前部分題目供評分
@@ -5237,7 +5439,7 @@ function nextExamSection(auto){
     if(sel) examAnswers[sec+'_'+i] = parseInt(sel.value);
   });
   clearInterval(examTimer);
-  if(examSecIdx < 2){ examSecIdx++; renderExamSection(); }
+  if(examSecIdx < examSections.length-1){ examSecIdx++; renderExamSection(); }
   else submitExamMock();
 }
 function submitExamMock(){
@@ -5714,7 +5916,7 @@ quiz:[
 {q:'妹が 私に プレゼントを（　）。', options:['くれました','あげました','もらいました','いました'], answer:1, why:'妹俾我——人哋俾我用 くれました。'}
 ]},
 0:{dow:'星期日', title:'模組卷驗收日（唔教新嘢）',
-teach:'<b>今日考模組卷，記住三件事：</b><br>① 時間：語彙 20 分鐘、文法・讀解 60 分鐘、聽解 40 分鐘；卡住超過 1 分鐘，先填最似嗰個再跳過去，唔好留空。<br>② 讀解：先睇問題同選項，帶住關鍵字入篇文搵證據句。<br>③ 改答案要有新證據（睇錯題目、漏咗關鍵字）；冇新證據，第一次嗰個唔好郁。<br><b>本週五點考前掃一次：</b>★拼黏塊／填空三問／助詞 で・に／授受企我嗰邊／接續睇後面。',
+teach:'<b>今日考模組卷，記住三件事：</b><br>① 時間：語彙 25 分鐘、文法・讀解 60 分鐘、聽解 40 分鐘；卡住超過 1 分鐘，先填最似嗰個再跳過去，唔好留空。<br>② 讀解：先睇問題同選項，帶住關鍵字入篇文搵證據句。<br>③ 改答案要有新證據（睇錯題目、漏咗關鍵字）；冇新證據，第一次嗰個唔好郁。<br><b>本週五點考前掃一次：</b>★拼黏塊／填空三問／助詞 で・に／授受企我嗰邊／接續睇後面。',
 quiz:[
 {q:'今日は 日曜日です。（　）、私は 10時まで 寝ました。', options:['だから','でも','たとえば','ところが'], answer:1, why:'因為星期日，所以瞓到 10 點——同方向（原因→結果），用 だから。'},
 {q:'彼は ＿＿ ＿＿ ★ ＿＿ あります。［海で／泳いだ／ことが］★に入るのは？', options:['海で','泳いだ','ことが','去年'], answer:3, why:'成句：海で 泳いだ ことが あります。た形＋ことが ある 係經驗黏塊，ことが 貼住 あります。'}
