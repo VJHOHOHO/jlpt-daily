@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日語閱讀室｜日語學習記錄</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+         max-width: 680px; margin: 0 auto; padding: 20px 16px 60px;
+         background: #FDF9F3; color: #1a1a1a; font-size: 19px; line-height: 1.7; }
+  h1 { font-size: 34px; text-align: center; margin: 10px 0 4px; font-weight: 900; }
+  .sub { text-align: center; color: #888; font-size: 16px; margin-bottom: 18px; }
+  .back { display: inline-block; margin-bottom: 10px; color: #6b5ce7; font-weight: 700; text-decoration: none; font-size: 17px; }
+  .card { border-radius: 24px; padding: 22px 20px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.05); }
+  .pink { background: #FDE8EF; } .green { background: #DFF5E9; } .yellow { background: #FFF3D6; } .blue { background: #DDEBFC; }
+  .pick { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 3px solid transparent;
+          background: #fff; border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; font-size: 18px; }
+  .pick.on { border-color: #1a1a1a; }
+  .lv { font-size: 14px; font-weight: 900; color: #fff; background: #6b5ce7; border-radius: 999px; padding: 2px 12px; white-space: nowrap; }
+  .lv.n3 { background: #e07b39; }
+  .pick .t { font-weight: 900; font-size: 20px; }
+  .pick .d { margin-left: auto; font-size: 14px; font-weight: 700; color: #2fbf71; white-space: nowrap; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  .tbtn { border: 3px solid #1a1a1a; background: #fff; border-radius: 999px; padding: 7px 15px;
+          font-size: 16px; font-weight: 700; cursor: pointer; }
+  .tbtn.on { background: #1a1a1a; color: #fff; }
+  .art-title { font-size: 26px; font-weight: 900; margin: 2px 0 2px; line-height: 1.8; }
+  .art-title-zh { color: #888; font-size: 17px; margin-bottom: 6px; }
+  .para { margin-bottom: 16px; }
+  .sent { cursor: pointer; border-radius: 8px; padding: 1px 2px; }
+  .sent:hover { background: rgba(255,255,255,.65); }
+  .sent.playing { background: #ffe9a8; }
+  .jp { font-size: 21px; line-height: 2.1; }
+  .jp rt { font-size: 11px; color: #999; }
+  .hidefuri rt { display: none; }
+  .zh { font-size: 16px; color: #666; margin-top: 4px; }
+  .hidezh .zh { display: none; }
+  .markbtn { border: none; background: #1a1a1a; color: #fff; border-radius: 999px; padding: 10px 22px;
+             font-size: 16px; font-weight: 700; cursor: pointer; }
+  .markbtn.done { background: #2fbf71; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<a class="back" href="index.html">← 回首頁</a>
+<h1>日語閱讀室</h1>
+<div class="sub">慢慢讀，讀出聲音來。點任何一句，就會讀那一句給你聽。</div>
+
+<div class="card blue">
+  <h2 style="margin:0 0 12px;font-size:22px">選一篇文章</h2>
+  <div id="pickList"></div>
+</div>
+
+<div class="card pink hidden" id="artCard">
+  <div class="art-title" id="artTitle"></div>
+  <div class="art-title-zh" id="artTitleZh"></div>
+  <div class="toolbar">
+    <button class="tbtn" onclick="playAll()">播放整篇</button>
+    <button class="tbtn" onclick="stopSpeak()">停止</button>
+    <button class="tbtn" id="btnSlow" onclick="toggleSlow()">慢速：關</button>
+    <button class="tbtn" id="btnFuri" onclick="toggleFuri()">假名：顯示</button>
+    <button class="tbtn" id="btnZh" onclick="toggleZh()">翻譯：顯示</button>
+  </div>
+  <div id="artBody"></div>
+  <button class="markbtn" id="btnDone" onclick="toggleDone()">我讀完這一篇了</button>
+</div>
+
+<script>
+var CHILD=''; try{ CHILD=localStorage.getItem('jlpt_child_v1')||''; }catch(e){}
+function skey(k){ return 'jlpt_'+k+'_v1'+(CHILD?'_'+CHILD:''); }
+function sget(k,d){ try{ var v=localStorage.getItem(skey(k)); return v?JSON.parse(v):d; }catch(e){ return d; } }
+function sset(k,v){ try{ localStorage.setItem(skey(k),JSON.stringify(v)); }catch(e){} }
+
+var jaVoice=null;
+function pickVoice(){ try{ var vs=speechSynthesis.getVoices(); for(var i=0;i<vs.length;i++){ if(/^ja/i.test(vs[i].lang)){ jaVoice=vs[i]; break; } } }catch(e){} }
+if('speechSynthesis' in window){ pickVoice(); speechSynthesis.onvoiceschanged=pickVoice; }
+var playToken=0, slow=false;
+function curRate(){ return slow?0.6:0.92; }
+function stopSpeak(){ playToken++; try{ speechSynthesis.cancel(); }catch(e){} clearPlaying(); }
+function clearPlaying(){ var ps=document.querySelectorAll('.sent.playing'); for(var i=0;i<ps.length;i++) ps[i].classList.remove('playing'); }
+function utt(t){ var u=new SpeechSynthesisUtterance(t); u.lang='ja-JP'; u.rate=curRate(); if(jaVoice) u.voice=jaVoice; return u; }
+function speakSent(t, el){
+  if(!('speechSynthesis' in window)) return;
+  stopSpeak(); var tk=playToken;
+  clearPlaying(); if(el) el.classList.add('playing');
+  var u=utt(t); u.onend=function(){ if(tk===playToken) clearPlaying(); };
+  try{ speechSynthesis.speak(u); }catch(e){}
+}
+function furiHTML(t){ return t.replace(/\{([^|}]+)\|([^}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>'); }
+function furiPlain(t){ return t.replace(/\{([^|}]+)\|([^}]+)\}/g,'$1'); }
+
+/* 文章資料：paras = [{s:[句子...], zh:'整段翻譯'}] */
+var ARTICLES=[
+{ id:'school', level:'N4', title:'わたしの{学校|がっこう}の{一日|いちにち}', titleZh:'我在學校的一天', paras:[
+ { s:['わたしは{中学生|ちゅうがくせい}です。{毎日|まいにち}、{朝|あさ}{六時|ろくじ}に{起|お}きます。',
+      '{顔|かお}を{洗|あら}って、{朝|あさ}ごはんを{食|た}べます。{朝|あさ}ごはんはパンと{牛乳|ぎゅうにゅう}です。',
+      '{七時半|しちじはん}に{家|いえ}を{出|で}て、{自転車|じてんしゃ}で{学校|がっこう}へ{行|い}きます。',
+      '{学校|がっこう}までは{二十分|にじっぷん}ぐらいかかります。{雨|あめ}の{日|ひ}はバスで{行|い}きます。'],
+   zh:'我是國中生。每天早上六點起床。洗臉之後吃早餐，早餐是麵包和牛奶。七點半出門，騎腳踏車去學校。'},
+ { s:['{学校|がっこう}は{八時|はちじ}から{始|はじ}まります。{午前中|ごぜんちゅう}は{国語|こくご}と{数学|すうがく}と{英語|えいご}の{授業|じゅぎょう}があります。',
+      'わたしは{数学|すうがく}が{好|す}きですが、{英語|えいご}はちょっと{難|むずか}しいです。',
+      '{先生|せんせい}の{話|はなし}をよく{聞|き}いて、ノートに{書|か}きます。',
+      '{昼|ひる}ごはんは{友達|ともだち}と{一緒|いっしょ}に{教室|きょうしつ}で{食|た}べます。お{弁当|べんとう}は{母|はは}が{朝|あさ}{作|つく}ってくれます。',
+      '{休|やす}み{時間|じかん}は{友達|ともだち}とおしゃべりをします。'],
+   zh:'學校八點開始上課。上午有國語、數學和英文課。我喜歡數學，但是英文有一點難。我仔細聽老師講課，寫在筆記本上。午餐和朋友一起在教室吃，便當是媽媽早上做的。下課時間和朋友聊天。'},
+ { s:['{昼休|ひるや}みは{四十五分|よんじゅうごふん}あります。{食|た}べた{後|あと}、{友達|ともだち}と{校庭|こうてい}を{歩|ある}いたり、{図書室|としょしつ}で{本|ほん}を{借|か}りたりします。',
+      '{金曜日|きんようび}の{昼休|ひるや}みは、みんなで{来週|らいしゅう}の{行事|ぎょうじ}の{相談|そうだん}をします。'],
+   zh:'午休有四十五分鐘。吃完之後，和朋友在操場散步，或去圖書室借書。星期五的午休，大家一起商量下週的活動。'},
+ { s:['{午後|ごご}は{体育|たいいく}と{音楽|おんがく}の{授業|じゅぎょう}があります。{音楽|おんがく}の{時間|じかん}はみんなで{歌|うた}を{歌|うた}います。',
+      '{放課後|ほうかご}、わたしはギタークラブで{練習|れんしゅう}をします。{先輩|せんぱい}がやさしく{教|おし}えてくれます。',
+      'クラブの{活動|かつどう}は{水曜日|すいようび}と{金曜日|きんようび}です。{発表会|はっぴょうかい}の{前|まえ}は、{毎日|まいにち}{練習|れんしゅう}します。',
+      'ギターは{難|むずか}しいけれど、{弾|ひ}けるようになると、とてもうれしいです。',
+      '{週末|しゅうまつ}はクラブの{友達|ともだち}と{小|ちい}さなコンサートをします。',
+      '{六時|ろくじ}ごろ{家|いえ}に{帰|かえ}ります。{夜|よる}は{宿題|しゅくだい}をして、{十時|じゅうじ}に{寝|ね}ます。'],
+   zh:'下午有體育和音樂課。音樂課大家一起唱歌。放學後，我在吉他社練習，學長學姊會親切地教我。社團活動是星期三和星期五，發表會之前每天都要練習。吉他雖然難，學會彈的時候非常開心。週末和社團朋友辦一場小小的音樂會。大約六點回家。晚上寫作業，十點睡覺。'}]},
+{ id:'sunday', level:'N4', title:'{日曜日|にちようび}の{家族|かぞく}', titleZh:'星期天的家人', paras:[
+ { s:['{日曜日|にちようび}は{少|すこ}し{遅|おそ}く{起|お}きてもいい{日|ひ}です。でも、{母|はは}はいつも{早|はや}く{起|お}きます。',
+      '{日曜日|にちようび}の{朝|あさ}、わたしは{家族|かぞく}と{一緒|いっしょ}に{市場|いちば}へ{買|か}い{物|もの}に{行|い}きます。',
+      '{市場|いちば}は{家|いえ}から{歩|ある}いて{十分|じっぷん}のところにあります。',
+      '{母|はは}は{野菜|やさい}と{魚|さかな}を{買|か}います。{父|ちち}は{重|おも}い{荷物|にもつ}を{持|も}ってくれます。',
+      'わたしは{妹|いもうと}と{好|す}きなジュースを{選|えら}びます。'],
+   zh:'星期天是可以晚一點起床的日子。不過媽媽總是很早起床。星期天早上，我和家人一起去市場買東西。市場從家裡走路十分鐘。媽媽買蔬菜和魚。爸爸幫忙拿重的東西。我和妹妹挑喜歡的果汁。'},
+ { s:['{市場|いちば}の{帰|かえ}り{道|みち}、{小|ちい}さなパン{屋|や}さんに{寄|よ}ります。ここのメロンパンは{妹|いもうと}の{大好物|だいこうぶつ}です。',
+      '{店|みせ}のおばさんが「いつもありがとう」と{言|い}って、{小|ちい}さなクッキーをくれました。',
+      'わたしはあしたの{朝|あさ}ごはん{用|よう}に、クロワッサンを{買|か}いました。'],
+   zh:'回家的路上，會順道去一家小麵包店。這裡的哈密瓜麵包是妹妹最愛吃的。店裡的阿姨說「謝謝你們常來」，給了我們一塊小餅乾。我買了可頌，當明天早餐。'},
+ { s:['{昼|ひる}ごはんは{母|はは}と{一緒|いっしょ}に{作|つく}ります。{今日|きょう}はカレーです。',
+      'わたしは{玉|たま}ねぎを{切|き}ります。{目|め}が{痛|いた}くなって、{少|すこ}し{泣|な}きました。',
+      'でも、できあがったカレーはとてもおいしかったです。{家族|かぞく}みんなが「おいしい」と{言|い}いました。',
+      '{妹|いもうと}はカレーが{辛|から}いと{言|い}って、{水|みず}をたくさん{飲|の}みました。',
+      '{父|ちち}は{皿洗|さらあら}いを{手伝|てつだ}います。{妹|いもうと}はテーブルを{拭|ふ}きます。'],
+   zh:'午餐和媽媽一起做。今天是咖哩。我負責切洋蔥。眼睛變得很痛，流了一點眼淚。不過做好的咖哩非常好吃。家人都說好吃。妹妹說咖哩很辣，喝了很多水。爸爸幫忙洗碗。妹妹擦桌子。'},
+ { s:['{午後|ごご}は{公園|こうえん}へ{行|い}きます。{父|ちち}と{妹|いもうと}はボールで{遊|あそ}びます。{父|ちち}はカメラで{家族|かぞく}の{写真|しゃしん}をたくさん{撮|と}ります。',
+      'わたしは{母|はは}とベンチに{座|すわ}って、{本|ほん}を{読|よ}みます。',
+      '{夜|よる}、{家|いえ}でみんなで{映画|えいが}を{見|み}ます。{映画|えいが}の{後|あと}、みんなで{今日|きょう}のことを{話|はな}します。',
+      '{日曜日|にちようび}は{家族|かぞく}の{大切|たいせつ}な{日|ひ}です。{楽|たの}しい{一日|いちにち}でした。'],
+   zh:'下午去公園。爸爸和妹妹玩球，爸爸用相機拍了很多全家人的照片。我和媽媽坐在長椅上看書。晚上全家在家看電影。電影之後，大家聊今天的事情。星期天是家人重要的一天。是開心的一天。'}]},
+{ id:'trip', level:'N3', title:'{初|はじ}めての{一人旅|ひとりたび}', titleZh:'第一次自己旅行', paras:[
+ { s:['{今年|ことし}の{夏休|なつや}み、わたしは{初|はじ}めて{一人|ひとり}で{電車|でんしゃ}の{旅|たび}をしました。{行|い}き{先|さき}は{祖母|そぼ}の{住|す}む{町|まち}です。',
+      '{朝早|あさはや}く{駅|えき}に{着|つ}いて、{窓口|まどぐち}で{切符|きっぷ}を{買|か}いました。',
+      '{少|すこ}し{緊張|きんちょう}しましたが、{駅員|えきいん}さんが{丁寧|ていねい}に{教|おし}えてくれました。',
+      '{母|はは}が{駅|えき}まで{見送|みおく}ってくれました。「{気|き}をつけてね」と{言|い}われて、{少|すこ}し{寂|さび}しくなりました。',
+      '{祖母|そぼ}へのおみやげも、かばんに{入|い}れました。'],
+   zh:'今年暑假，我第一次自己搭電車旅行。目的地是祖母住的城鎮。一大早到車站，在窗口買了車票。雖然有點緊張，站務員很仔細地教我。媽媽送我到車站。聽到她說「路上小心」，我有一點寂寞。給祖母的伴手禮也放進包包了。'},
+ { s:['{電車|でんしゃ}の{中|なか}では、{窓|まど}の{外|そと}の{景色|けしき}を{見|み}ながら、おにぎりを{食|た}べました。{山|やま}や{川|かわ}が{次々|つぎつぎ}と{過|す}ぎていきました。',
+      '{窓|まど}の{外|そと}では、{田|た}んぼの{緑|みどり}がとてもきれいでした。',
+      '{途中|とちゅう}で{電車|でんしゃ}が{遅|おく}れて、{乗|の}り{換|か}えの{時間|じかん}が{心配|しんぱい}になりました。',
+      'でも、{車内|しゃない}のアナウンスをよく{聞|き}いて、{無事|ぶじ}に{乗|の}り{換|か}えることができました。',
+      '{隣|となり}の{席|せき}の{人|ひと}が、{有名|ゆうめい}なお{菓子|かし}の{店|みせ}を{教|おし}えてくれました。'],
+   zh:'在電車裡，一邊看窗外的景色一邊吃飯糰。山和河川一個接一個地經過。窗外的稻田一片綠色，非常漂亮。途中電車誤點，我開始擔心轉乘的時間。不過仔細聽了車內廣播，順利完成轉乘。隔壁座位的人告訴我一家有名的點心店。'},
+ { s:['{昼過|ひるす}ぎに{祖母|そぼ}の{町|まち}に{着|つ}きました。{駅|えき}の{前|まえ}で{祖母|そぼ}が{笑顔|えがお}で{待|ま}っていてくれました。'],
+   zh:'過了中午，到達祖母的城鎮。祖母在車站前笑著等我。'},
+ { s:['{祖母|そぼ}の{家|いえ}では、{祖母|そぼ}が{作|つく}ってくれた{料理|りょうり}をたくさん{食|た}べました。{特|とく}に、{祖母|そぼ}の{味噌汁|みそしる}は{世界|せかい}で{一番|いちばん}おいしいと{思|おも}います。',
+      '{夜|よる}は{祖母|そぼ}と{昔|むかし}の{写真|しゃしん}を{見|み}ながら、{父|ちち}の{子供|こども}のころの{話|はなし}を{聞|き}きました。'],
+   zh:'在祖母家，吃了很多祖母做的料理。特別是祖母的味噌湯，我覺得是全世界最好喝的。晚上和祖母一邊看老照片，一邊聽爸爸小時候的故事。'},
+ { s:['{帰|かえ}る{日|ひ}、わたしは{祖母|そぼ}に「また{来|く}るね」と{約束|やくそく}しました。',
+      '{一人|ひとり}で{旅|たび}ができたことで、{少|すこ}しだけ{自信|じしん}がつきました。',
+      '{今度|こんど}は{妹|いもうと}も{一緒|いっしょ}に{連|つ}れていきたいです。',
+      '{旅|たび}の{写真|しゃしん}は、{今|いま}も{部屋|へや}の{壁|かべ}に{飾|かざ}ってあります。'],
+   zh:'回家的那天，我和祖母約好「我會再來」。因為能自己完成這趟旅行，我多了一點自信。下次想帶妹妹一起去。旅行的照片，到現在還掛在我房間的牆上。'}]},
+{ id:'guitar', level:'N3', title:'ギターを{始|はじ}めた{日|ひ}', titleZh:'開始彈吉他的那一天', paras:[
+ { s:['わたしがギターを{始|はじ}めたのは、{小学|しょうがく}{五年生|ごねんせい}のときです。{兄|あに}の{部屋|へや}で{古|ふる}いギターを{見|み}つけたのがきっかけでした。',
+      '{兄|あに}は「{使|つか}ってもいいよ」と{言|い}ってくれました。その{日|ひ}から、ギターはわたしの{宝物|たからもの}になりました。',
+      '{最初|さいしょ}は{指|ゆび}が{痛|いた}くて、{音|おと}もきれいに{出|で}ませんでした。',
+      '{教|おし}えてくれる{人|ひと}がいなかったので、{動画|どうが}を{見|み}ながら{覚|おぼ}えました。{弦|げん}の{替|か}え{方|かた}も、{動画|どうが}で{覚|おぼ}えました。',
+      '{毎日|まいにち}{十五分|じゅうごふん}だけと{決|き}めて、{少|すこ}しずつ{練習|れんしゅう}を{続|つづ}けました。'],
+   zh:'我開始彈吉他是小學五年級的時候。契機是在哥哥的房間找到一把舊吉他。哥哥說「你可以用喔」。從那天起，吉他成了我的寶物。剛開始手指很痛，聲音也不好聽。因為沒有人教我，我一邊看影片一邊學，換弦的方法也是看影片學的。我決定每天只練十五分鐘，一點一點持續練習。'},
+ { s:['{半年|はんとし}{過|す}ぎたころ、{初|はじ}めて{一曲|いっきょく}を{最後|さいご}まで{弾|ひ}けるようになりました。そのときのうれしさは{今|いま}でも{覚|おぼ}えています。',
+      '{今|いま}は{妹|いもうと}のドラムと{父|ちち}のサックスと{一緒|いっしょ}に、{家族|かぞく}バンドで{演奏|えんそう}しています。',
+      '{週末|しゅうまつ}の{夜|よる}は{三人|さんにん}で{新|あたら}しい{曲|きょく}に{挑戦|ちょうせん}します。',
+      '{妹|いもうと}とは、{目|め}で{合図|あいず}をしながら{合|あ}わせます。',
+      '{練習|れんしゅう}は{大変|たいへん}なときもありますが、{家族|かぞく}と{一緒|いっしょ}だと{楽|たの}しく{続|つづ}けられます。'],
+   zh:'過了半年，我第一次能把一首曲子從頭彈到尾。那時候的開心，我到現在還記得。現在我和妹妹的鼓、爸爸的薩克斯風一起，在家庭樂團演奏。週末晚上三個人一起挑戰新曲子。和妹妹用眼神打暗號來配合。練習有時也很辛苦，不過和家人一起，就能開心地持續下去。'},
+ { s:['{去年|きょねん}の{冬|ふゆ}、{初|はじ}めて{人前|ひとまえ}で{演奏|えんそう}しました。{手|て}が{震|ふる}えましたが、{弾|ひ}き{終|お}わったとき、みんなが{拍手|はくしゅ}してくれました。',
+      'あの{拍手|はくしゅ}の{音|おと}が、{今|いま}のわたしの{力|ちから}になっています。'],
+   zh:'去年冬天，我第一次在大家面前演奏。手一直在抖，但是彈完的時候，大家都為我鼓掌。那陣掌聲，成了我現在的力量。'},
+ { s:['{音楽|おんがく}の{力|ちから}は{不思議|ふしぎ}です。{言葉|ことば}がなくても、{気持|きも}ちが{伝|つた}わります。',
+      'ギターの{音|おと}は、わたしの{気持|きも}ちをそのまま{表|あらわ}してくれます。',
+      'これからも{練習|れんしゅう}を{続|つづ}けて、いつか{家族|かぞく}みんなで{小|ちい}さなコンサートを{開|ひら}きたいです。'],
+   zh:'音樂的力量很不可思議。就算沒有言語，心意也能傳達。吉他的聲音，會把我的心情原原本本表現出來。今後我也要繼續練習，希望有一天全家一起辦一場小小的音樂會。'}]}
+];
+
+var doneSet={}; (sget('reading_done',[])).forEach(function(x){ doneSet[x]=1; });
+var cur=null, showFuri=true, showZh=true;
+
+function charCount(a){
+  var n=0; a.paras.forEach(function(p){ p.s.forEach(function(s){ n+=furiPlain(s).length; }); }); return n;
+}
+function renderPicks(){
+  var html='';
+  ARTICLES.forEach(function(a, i){
+    html+='<button class="pick'+(cur===a?' on':'')+'" onclick="openArt('+i+')">'
+      +'<span class="lv'+(a.level==='N3'?' n3':'')+'">'+a.level+'</span>'
+      +'<span class="t">'+furiPlain(a.title)+'</span>'
+      +'<span style="color:#999;font-size:15px">約 '+charCount(a)+' 字</span>'
+      +(doneSet[a.id]?'<span class="d">讀完了</span>':'')
+      +'</button>';
+  });
+  document.getElementById('pickList').innerHTML=html;
+}
+function openArt(i){
+  cur=ARTICLES[i];
+  document.getElementById('artCard').className='card pink';
+  document.getElementById('artTitle').innerHTML=furiHTML(cur.title);
+  document.getElementById('artTitleZh').textContent=cur.titleZh+'（'+cur.level+'・約 '+charCount(cur)+' 字）';
+  var html='';
+  cur.paras.forEach(function(p){
+    html+='<div class="para"><div class="jp">';
+    p.s.forEach(function(s){
+      html+='<span class="sent" data-t="'+furiPlain(s).replace(/"/g,'&quot;')+'">'+furiHTML(s)+'</span>';
+    });
+    html+='</div><div class="zh">'+p.zh+'</div></div>';
+  });
+  var body=document.getElementById('artBody');
+  body.innerHTML=html;
+  body.className=(showFuri?'':'hidefuri')+(showZh?'':' hidezh');
+  var ss=body.querySelectorAll('.sent');
+  for(var j=0;j<ss.length;j++){ ss[j].addEventListener('click', function(){ speakSent(this.getAttribute('data-t'), this); }); }
+  updateDoneBtn();
+  renderPicks();
+  document.getElementById('artCard').scrollIntoView({behavior:'smooth'});
+}
+function updateDoneBtn(){
+  var b=document.getElementById('btnDone');
+  if(cur && doneSet[cur.id]){ b.className='markbtn done'; b.textContent='讀完了（點一下取消）'; }
+  else { b.className='markbtn'; b.textContent='我讀完這一篇了'; }
+}
+function toggleDone(){
+  if(!cur) return;
+  if(doneSet[cur.id]) delete doneSet[cur.id]; else doneSet[cur.id]=1;
+  sset('reading_done', Object.keys(doneSet));
+  updateDoneBtn(); renderPicks();
+}
+function toggleSlow(){
+  slow=!slow;
+  document.getElementById('btnSlow').textContent='慢速：'+(slow?'開':'關');
+  document.getElementById('btnSlow').className='tbtn'+(slow?' on':'');
+}
+function toggleFuri(){
+  showFuri=!showFuri;
+  document.getElementById('btnFuri').textContent='假名：'+(showFuri?'顯示':'關閉');
+  document.getElementById('artBody').className=(showFuri?'':'hidefuri')+(showZh?'':' hidezh');
+}
+function toggleZh(){
+  showZh=!showZh;
+  document.getElementById('btnZh').textContent='翻譯：'+(showZh?'顯示':'關閉');
+  document.getElementById('artBody').className=(showFuri?'':'hidefuri')+(showZh?'':' hidezh');
+}
+function playAll(){
+  if(!cur || !('speechSynthesis' in window)) return;
+  stopSpeak(); var tk=playToken;
+  var sents=[];
+  cur.paras.forEach(function(p){ p.s.forEach(function(s){ sents.push(furiPlain(s)); }); });
+  var els=document.querySelectorAll('#artBody .sent');
+  var i=0;
+  function step(){
+    if(tk!==playToken || i>=sents.length){ clearPlaying(); return; }
+    clearPlaying(); if(els[i]) els[i].classList.add('playing');
+    var u=utt(sents[i]);
+    u.onend=function(){ i++; step(); };
+    u.onerror=function(){ i++; step(); };
+    try{ speechSynthesis.speak(u); }catch(e){}
+  }
+  step();
+}
+renderPicks();
+</script>
+</body>
+</html>

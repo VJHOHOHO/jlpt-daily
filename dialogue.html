@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>生活對話｜日語學習記錄</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+         max-width: 680px; margin: 0 auto; padding: 20px 16px 60px;
+         background: #FDF9F3; color: #1a1a1a; font-size: 19px; line-height: 1.7; }
+  h1 { font-size: 34px; text-align: center; margin: 10px 0 4px; font-weight: 900; }
+  .sub { text-align: center; color: #888; font-size: 16px; margin-bottom: 18px; }
+  .back { display: inline-block; margin-bottom: 10px; color: #6b5ce7; font-weight: 700; text-decoration: none; font-size: 17px; }
+  .card { border-radius: 24px; padding: 22px 20px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.05); }
+  .pink { background: #FDE8EF; } .green { background: #DFF5E9; } .yellow { background: #FFF3D6; }
+  .blue { background: #DDEBFC; } .purple { background: #E9E2FB; } .peach { background: #FDEBD8; }
+  h2 { font-size: 23px; margin: 0 0 4px; }
+  .done-badge { display: inline-block; background: #2fbf71; color: #fff; border-radius: 999px;
+                 font-size: 14px; font-weight: 700; padding: 2px 12px; margin-left: 8px; vertical-align: middle; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  .tbtn { border: 3px solid #1a1a1a; background: #fff; border-radius: 999px; padding: 7px 15px;
+          font-size: 16px; font-weight: 700; cursor: pointer; }
+  .tbtn.on { background: #1a1a1a; color: #fff; }
+  .row { display: flex; margin-bottom: 12px; }
+  .row.b { flex-direction: row-reverse; }
+  .bubble { max-width: 82%; border-radius: 20px; padding: 12px 16px; cursor: pointer; background: #fff;
+            box-shadow: 0 1px 6px rgba(0,0,0,.06); }
+  .row.a .bubble { border-bottom-left-radius: 6px; }
+  .row.b .bubble { background: #fff8e6; border-bottom-right-radius: 6px; }
+  .who { font-size: 14px; font-weight: 900; color: #b06a8a; margin-bottom: 2px; }
+  .row.b .who { color: #b07f2a; text-align: right; }
+  .jp { font-size: 21px; font-weight: 700; line-height: 1.9; }
+  .jp rt { font-size: 11px; color: #999; font-weight: 400; }
+  .zh { font-size: 16px; color: #666; margin-top: 2px; }
+  .hidefuri rt { display: none; }
+  .hidezh .zh { filter: blur(7px); }
+  .hidezh .zh:hover, .hidezh .zh:active { filter: none; }
+  .markbtn { border: none; background: #1a1a1a; color: #fff; border-radius: 999px; padding: 9px 20px;
+             font-size: 16px; font-weight: 700; cursor: pointer; }
+  .markbtn.done { background: #2fbf71; }
+</style>
+</head>
+<body>
+<a class="back" href="index.html">← 回首頁</a>
+<h1>生活對話</h1>
+<div class="sub">點一句就聽一句。把假名或中文遮起來，自己考自己。</div>
+<div id="list"></div>
+
+<script>
+var CHILD=''; try{ CHILD=localStorage.getItem('jlpt_child_v1')||''; }catch(e){}
+function skey(k){ return 'jlpt_'+k+'_v1'+(CHILD?'_'+CHILD:''); }
+function sget(k,d){ try{ var v=localStorage.getItem(skey(k)); return v?JSON.parse(v):d; }catch(e){ return d; } }
+function sset(k,v){ try{ localStorage.setItem(skey(k),JSON.stringify(v)); }catch(e){} }
+
+var jaVoice=null;
+function pickVoice(){ try{ var vs=speechSynthesis.getVoices(); for(var i=0;i<vs.length;i++){ if(/^ja/i.test(vs[i].lang)){ jaVoice=vs[i]; break; } } }catch(e){} }
+if('speechSynthesis' in window){ pickVoice(); speechSynthesis.onvoiceschanged=pickVoice; }
+var playToken=0;
+function stopSpeak(){ playToken++; try{ speechSynthesis.cancel(); }catch(e){} }
+function utt(t, pitch, rate){
+  var u=new SpeechSynthesisUtterance(t); u.lang='ja-JP'; u.rate=rate||0.9; u.pitch=pitch||1; if(jaVoice) u.voice=jaVoice; return u;
+}
+function speakOne(t, pitch){
+  if(!('speechSynthesis' in window)) return;
+  stopSpeak(); var tk=playToken;
+  try{ speechSynthesis.speak(utt(t, pitch)); }catch(e){}
+}
+function speakSeq(lines){
+  if(!('speechSynthesis' in window)) return;
+  stopSpeak(); var tk=playToken, i=0;
+  function step(){
+    if(tk!==playToken || i>=lines.length) return;
+    var u=utt(lines[i].t, lines[i].p);
+    u.onend=function(){ i++; step(); };
+    u.onerror=function(){ i++; step(); };
+    try{ speechSynthesis.speak(u); }catch(e){}
+  }
+  step();
+}
+function furiHTML(t){ return t.replace(/\{([^|}]+)\|([^}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>'); }
+function furiPlain(t){ return t.replace(/\{([^|}]+)\|([^}]+)\}/g,'$1'); }
+
+/* 對話資料：[說話者(0/1), 日文(附假名標記), 中文] */
+var DIALOGS=[
+{ id:'food', cls:'pink', title:'食｜在餐廳點餐', names:['店員','客人'], lines:[
+ [0,'いらっしゃいませ。{何名様|なんめいさま}ですか。','歡迎光臨。請問幾位呢？'],
+ [1,'{二人|ふたり}です。{窓側|まどがわ}の{席|せき}をお{願|ねが}いします。','兩位。想要靠窗的位子。'],
+ [0,'かしこまりました。メニューをご{覧|らん}ください。','好的。請看菜單。'],
+ [1,'おすすめは{何|なん}ですか。','有甚麼推薦的嗎？'],
+ [0,'{今日|きょう}のおすすめはハンバーグセットです。','今天的推薦是漢堡排套餐。'],
+ [1,'じゃあ、それを{二人分|ふたりぶん}ください。飲み{物|もの}はオレンジジュースでお{願|ねが}いします。','那就來兩份那個。飲料要柳橙汁。'],
+ [0,'かしこまりました。{少々|しょうしょう}お{待|ま}ちください。','好的，請稍等一下。'],
+ [1,'はい、よろしくお{願|ねが}いします。','好，麻煩你了。']]},
+{ id:'shop', cls:'blue', title:'買東西｜買衣服', names:['客人','店員'], lines:[
+ [0,'すみません、このシャツ、{青|あお}いのはありますか。','不好意思，這件襯衫有藍色的嗎？'],
+ [1,'はい、ございます。サイズはおいくつですか。','有的。請問尺寸是多少呢？'],
+ [0,'Mサイズです。{試着|しちゃく}してもいいですか。','M 號。可以試穿嗎？'],
+ [1,'どうぞ、あちらの{試着室|しちゃくしつ}をお{使|つか}いください。','請便，請用那邊的試衣間。'],
+ [0,'ちょうどいいです。これをください。','剛剛好。我要這件。'],
+ [1,'ありがとうございます。{三千円|さんぜんえん}です。','謝謝您。是三千圓。'],
+ [0,'カードで{払|はら}います。','我用信用卡付款。'],
+ [1,'はい、かしこまりました。','好的，沒問題。']]},
+{ id:'school', cls:'green', title:'學校｜在教室', names:['老師','小唯'], lines:[
+ [0,'ゆいさん、{昨日|きのう}の{宿題|しゅくだい}はできましたか。','小唯，昨天的作業寫好了嗎？'],
+ [1,'はい、できました。でも、{最後|さいご}の{問題|もんだい}が{難|むずか}しかったです。','寫好了。不過最後一題很難。'],
+ [0,'どれですか。ああ、この{問題|もんだい}ですね。まず、ここを{読|よ}んでみましょう。','是哪一題呢？啊，是這題。先把這裡讀一遍看看吧。'],
+ [1,'はい。……あ、わかりました。{答|こた}えは{三|さん}ですね。','好。……啊，我懂了。答案是三，對嗎？'],
+ [0,'その{通|とお}りです。よくできました。','完全正確。做得很好。'],
+ [1,'ありがとうございます。{次|つぎ}は{自分|じぶん}で{考|かんが}えてみます。','謝謝老師。下次我會自己先想想看。']]},
+{ id:'home', cls:'yellow', title:'家庭｜晚餐之前', names:['媽媽','小娜'], lines:[
+ [0,'なな、{手|て}を{洗|あら}ってきて。もうすぐ{夕|ゆう}ごはんだよ。','小娜，去洗手。快要吃晚餐了。'],
+ [1,'はーい。{今日|きょう}のごはんは{何|なに}。','好。今天晚餐吃甚麼？'],
+ [0,'{魚|さかな}の{焼|や}き{物|もの}と、みそ{汁|しる}だよ。','烤魚和味噌湯。'],
+ [1,'わあ、{大好|だいす}き。{私|わたし}、お{皿|さら}を{並|なら}べるね。','哇，我最喜歡了。我來排盤子。'],
+ [0,'ありがとう。お{父|とう}さんにも{声|こえ}をかけてきて。','謝謝。去叫爸爸一聲。'],
+ [1,'うん、{呼|よ}んでくる。','好，我去叫他。']]},
+{ id:'transit', cls:'purple', title:'交通｜在車站問路', names:['客人','站務員'], lines:[
+ [0,'すみません、{空港|くうこう}へ{行|い}く{電車|でんしゃ}はどれですか。','不好意思，去機場的電車是哪一班？'],
+ [1,'{三番線|さんばんせん}の{快速|かいそく}です。{次|つぎ}は{十分後|じっぷんご}に{出|で}ます。','三號月台的快速電車。下一班十分鐘後發車。'],
+ [0,'{切符|きっぷ}はどこで{買|か}えますか。','車票在哪裡買呢？'],
+ [1,'あちらの{券売機|けんばいき}です。{千二百円|せんにひゃくえん}かかります。','在那邊的售票機。一千二百圓。'],
+ [0,'{乗|の}り{換|か}えはありますか。','需要轉乘嗎？'],
+ [1,'いいえ、{乗|の}り{換|か}えなしで{行|い}けますよ。','不用，不用轉乘就能到。'],
+ [0,'ありがとうございました。','謝謝你。']]},
+{ id:'hobby', cls:'peach', title:'興趣｜聊音樂', names:['小光','小櫻'], lines:[
+ [0,'さくらは{何|なに}か{楽器|がっき}ができるの。','小櫻，妳會甚麼樂器嗎？'],
+ [1,'うん、ドラムを{習|なら}っているよ。あきらは。','嗯，我在學打鼓。小光你呢？'],
+ [0,'ぼくはギター。{去年|きょねん}から{始|はじ}めたんだ。','我彈吉他。從去年開始的。'],
+ [1,'いいね。{今度|こんど}、{一緒|いっしょ}に{演奏|えんそう}してみない。','真好。下次要不要一起合奏看看？'],
+ [0,'ぜひ。{簡単|かんたん}な{曲|きょく}から{始|はじ}めよう。','好啊。從簡單的曲子開始吧。'],
+ [1,'わくわくする。{土曜日|どようび}の{午後|ごご}はどう。','好期待。星期六下午怎麼樣？'],
+ [0,'いいよ。{楽|たの}しみにしているね。','好啊。我很期待。']]}
+];
+
+var doneSet={}; (sget('dialogue_done',[])).forEach(function(x){ doneSet[x]=1; });
+var state={};
+
+function render(){
+  var html='';
+  DIALOGS.forEach(function(d, di){
+    var st=state[d.id]||{furi:true, zh:true};
+    html+='<div class="card '+d.cls+'" id="card-'+d.id+'">';
+    html+='<h2>'+d.title+(doneSet[d.id]?'<span class="done-badge">練習過了</span>':'')+'</h2>';
+    html+='<div class="toolbar">'
+      +'<button class="tbtn" onclick="playAll('+di+')">播放整段</button>'
+      +'<button class="tbtn" onclick="stopSpeak()">停止</button>'
+      +'<button class="tbtn'+(st.furi?'':' on')+'" onclick="toggleOpt(\''+d.id+'\',\'furi\')">假名：'+(st.furi?'顯示':'遮起')+'</button>'
+      +'<button class="tbtn'+(st.zh?'':' on')+'" onclick="toggleOpt(\''+d.id+'\',\'zh\')">中文：'+(st.zh?'顯示':'遮起')+'</button>'
+      +'</div>';
+    html+='<div class="'+(st.furi?'':'hidefuri')+(st.zh?'':' hidezh')+'">';
+    d.lines.forEach(function(L){
+      var side=L[0]===0?'a':'b';
+      html+='<div class="row '+side+'"><div class="bubble" data-jp="'+furiPlain(L[1]).replace(/"/g,'&quot;')+'" data-side="'+L[0]+'">'
+        +'<div class="who">'+d.names[L[0]]+'</div>'
+        +'<div class="jp">'+furiHTML(L[1])+'</div>'
+        +'<div class="zh">'+L[2]+'</div>'
+        +'</div></div>';
+    });
+    html+='</div>';
+    html+='<button class="markbtn'+(doneSet[d.id]?' done':'')+'" onclick="toggleDone(\''+d.id+'\')">'+(doneSet[d.id]?'練習過了（點一下取消）':'我練習過這一段了')+'</button>';
+    html+='</div>';
+  });
+  document.getElementById('list').innerHTML=html;
+  var bs=document.querySelectorAll('.bubble');
+  for(var i=0;i<bs.length;i++){ bs[i].addEventListener('click', function(){
+    speakOne(this.getAttribute('data-jp'), this.getAttribute('data-side')==='1'?1.18:0.95);
+  }); }
+}
+function playAll(di){
+  var d=DIALOGS[di];
+  var lines=d.lines.map(function(L){ return { t:furiPlain(L[1]), p:(L[0]===1?1.18:0.95) }; });
+  speakSeq(lines);
+}
+function toggleOpt(id, k){
+  state[id]=state[id]||{furi:true, zh:true};
+  state[id][k]=!state[id][k];
+  render();
+}
+function toggleDone(id){
+  if(doneSet[id]) delete doneSet[id]; else doneSet[id]=1;
+  sset('dialogue_done', Object.keys(doneSet));
+  render();
+}
+render();
+</script>
+</body>
+</html>
